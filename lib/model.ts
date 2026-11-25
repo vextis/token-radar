@@ -24,6 +24,12 @@
 //   maturityMult = 0.6 + min(age_days, 1095) / 1095 * 0.4   (age unknown: 365)
 //   implied  = max(1, round(base * growthMult * maturityMult))
 //
+// The fit is validated twice, both on the same deterministic split (slug hash mod 5):
+// once on a single held-out fifth, and once as five-fold cross-validation, each fifth
+// held out in turn so every comparable is tested once. The single holdout is one draw
+// of 23 and the cross-validation is the stabler reading; the dashboard states both,
+// so the reader sees how wide the estimate is instead of being shown a false precision.
+//
 // No protocol name is ever special-cased: the same function scores every row.
 
 /** The snapshot's protocol entry: exactly the ten fields the sealed input carries. */
@@ -69,6 +75,14 @@ export interface ModelFit {
   holdout_within_2x: number;
   /** How many comparables the holdout tested. */
   holdout_n: number;
+  /** Cross-validation: median absolute log error over all five folds, each fifth held out in turn. */
+  cross_median_log_error: number;
+  /** Cross-validation: mean absolute log error over all five folds. */
+  cross_mean_log_error: number;
+  /** Cross-validation: share of all comparables whose actual market cap lands within 2x of the fit. */
+  cross_within_2x: number;
+  /** How many comparables the cross-validation tested: every comparable, once. */
+  cross_n: number;
   /** The growth prior's weight and clamp, stated, not fitted. */
   growth_weight: number;
   growth_floor: number;
@@ -285,6 +299,20 @@ function categoryAdjustments(rows: SnapshotProtocol[], intercept: number, slope:
 
 const round4 = (n: number): number => Math.round(n * 1e4) / 1e4;
 
+/** The log-log fit on one training set: intercept, slope and shrunk category adjustments. */
+function fitOn(rows: SnapshotProtocol[]): { intercept: number; slope: number; catAdj: Record<string, number> } {
+  const f = ols(rows.map((p) => Math.log(p.tvl_usd)), rows.map((p) => Math.log(p.mcap_usd!)));
+  return { intercept: f.intercept, slope: f.slope, catAdj: categoryAdjustments(rows, f.intercept, f.slope) };
+}
+
+/** Absolute log errors of a fit on held-out protocols, smallest first. */
+function fitErrors(fit: { intercept: number; slope: number; catAdj: Record<string, number> }, test: SnapshotProtocol[]): number[] {
+  return test.map((p) => {
+    const pred = fit.intercept + fit.slope * Math.log(p.tvl_usd) + (fit.catAdj[p.category ?? 'Other'] ?? 0);
+    return Math.abs(Math.log(p.mcap_usd!) - pred);
+  }).sort((a, b) => a - b);
+}
+
 /**
  * Fit the value curve on the snapshot's own live protocols, and validate it on a deterministic
  * holdout (every fifth slug by hash, fitted on the other four fifths). The fit is recomputed
@@ -299,15 +327,24 @@ export function fitModel(snapshot: Snapshot): ModelFit {
 
   const test = all.filter((p) => slugHash(p.slug) % 5 === 0);
   const train = all.filter((p) => slugHash(p.slug) % 5 !== 0);
-  const t = ols(train.map((p) => Math.log(p.tvl_usd)), train.map((p) => Math.log(p.mcap_usd!)));
-  const tCat = categoryAdjustments(train, t.intercept, t.slope);
-  const errs = test.map((p) => {
-    const pred = t.intercept + t.slope * Math.log(p.tvl_usd) + (tCat[p.category ?? 'Other'] ?? 0);
-    return Math.abs(Math.log(p.mcap_usd!) - pred);
-  }).sort((a, b) => a - b);
+  const t = fitOn(train);
+  const errs = fitErrors(t, test);
   const medianErr = errs.length === 0 ? 0 : errs[Math.floor(errs.length / 2)]!;
   const meanErr = errs.length === 0 ? 0 : errs.reduce((a, b) => a + b, 0) / errs.length;
   const within2x = errs.length === 0 ? 0 : errs.filter((e) => e < Math.log(2)).length / errs.length;
+
+  // Five-fold cross-validation: the same fit, each fifth held out in turn, so every
+  // comparable is tested once and the error is not one draw of 23.
+  const cvErrs: number[] = [];
+  for (let fold = 0; fold < 5; fold++) {
+    const foldTrain = all.filter((p) => slugHash(p.slug) % 5 !== fold);
+    const foldTest = all.filter((p) => slugHash(p.slug) % 5 === fold);
+    cvErrs.push(...fitErrors(fitOn(foldTrain), foldTest));
+  }
+  cvErrs.sort((a, b) => a - b);
+  const cvMedianErr = cvErrs.length === 0 ? 0 : cvErrs[Math.floor(cvErrs.length / 2)]!;
+  const cvMeanErr = cvErrs.length === 0 ? 0 : cvErrs.reduce((a, b) => a + b, 0) / cvErrs.length;
+  const cvWithin2x = cvErrs.length === 0 ? 0 : cvErrs.filter((e) => e < Math.log(2)).length / cvErrs.length;
 
   return {
     intercept: round4(full.intercept),
@@ -319,6 +356,10 @@ export function fitModel(snapshot: Snapshot): ModelFit {
     holdout_mean_log_error: round4(meanErr),
     holdout_within_2x: round4(within2x),
     holdout_n: test.length,
+    cross_median_log_error: round4(cvMedianErr),
+    cross_mean_log_error: round4(cvMeanErr),
+    cross_within_2x: round4(cvWithin2x),
+    cross_n: cvErrs.length,
     growth_weight: GROWTH_WEIGHT,
     growth_floor: GROWTH_FLOOR,
     growth_cap: GROWTH_CAP,

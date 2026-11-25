@@ -343,6 +343,7 @@
   function modelPanel() {
     var f = FIT;
     var errFactor = Math.exp(f.holdout_median_log_error);
+    var cvFactor = Math.exp(f.cross_median_log_error);
     return el('section', { class: 'panel model' },
       el('h2', { text: 'How implied value is computed' }),
       el('p', { class: 'sub', text: 'The curve is fitted on this snapshot, at run time, from the live-token protocols that carry both a market cap and a TVL. No protocol name is special-cased, and no row is hand-picked.' }),
@@ -354,12 +355,13 @@
         el('div', null, el('dt', { text: 'Log-log R squared' }), el('dd', { text: String(f.r2) })),
         el('div', null, el('dt', { text: 'Holdout median error' }), el('dd', { text: 'x' + errFactor.toFixed(1) })),
         el('div', null, el('dt', { text: 'Holdout within 2x' }), el('dd', { text: Math.round(f.holdout_within_2x * 100) + '% of ' + f.holdout_n })),
+        el('div', null, el('dt', { text: '5-fold cross-validated error' }), el('dd', { text: 'x' + cvFactor.toFixed(1) + ' median, ' + Math.round(f.cross_within_2x * 100) + '% within 2x of ' + f.cross_n })),
         el('div', null, el('dt', { text: 'Category adjustment' }), el('dd', { text: 'median residual, shrunk' })),
         el('div', null, el('dt', { text: 'Age unknown uses' }), el('dd', { text: f.unknown_age_days + ' days' }))
       ),
       el('p', { class: 'note' },
         el('b', { text: 'Read the error before the number. ' }),
-        'On a held-out fifth of the comparables the fitted curve lands within a factor of ' + errFactor.toFixed(1) + ' of the real market cap for the typical protocol, and within 2x for ' + Math.round(f.holdout_within_2x * 100) + '% of them. Implied values are order-of-magnitude estimates for ranking, not prices. The growth and maturity terms are stated priors: the snapshot carries no measurable signal for either, so they tilt the ranking mildly instead of pretending to be fitted.'
+        'On a held-out fifth of the comparables the fitted curve lands within a factor of ' + errFactor.toFixed(1) + ' of the real market cap for the typical protocol, and within 2x for ' + Math.round(f.holdout_within_2x * 100) + '% of them. The same fit cross-validated over all five folds lands within a factor of ' + cvFactor.toFixed(1) + ' for the typical comparable and within 2x for ' + Math.round(f.cross_within_2x * 100) + '% of all ' + f.cross_n + ': the single holdout is one draw of ' + f.holdout_n + ', the cross-validation is the stabler reading. Implied values are order-of-magnitude estimates for ranking, not prices. The growth and maturity terms are stated priors: the snapshot carries no measurable signal for either, so they tilt the ranking mildly instead of pretending to be fitted.'
       ),
       el('p', { class: 'sub', text: DATA.excluded_size + ' pre-token protocols are not ranked: bridges, liquid staking and restaking products, centralised exchanges, versioned pools and wrapped or staked products are left out by the same rule the house uses for the watchlist, because none of them is a pre-token protocol launch. Age is the time since the protocol was first listed, the best record of how long it has run with no token.' })
     );

@@ -89,6 +89,6 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEX
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live comparables, ${radar.excluded_size} pre-token excluded by the watchlist's own rule)\n` +
-    `token radar: fit log mcap = ${radar.fit.intercept} + ${radar.fit.slope} log tvl on ${radar.fit.comparables} comparables, R2 ${radar.fit.r2}; holdout median log error ${radar.fit.holdout_median_log_error} on ${radar.fit.holdout_n} protocols\n` +
+    `token radar: fit log mcap = ${radar.fit.intercept} + ${radar.fit.slope} log tvl on ${radar.fit.comparables} comparables, R2 ${radar.fit.r2}; holdout median log error ${radar.fit.holdout_median_log_error} on ${radar.fit.holdout_n} protocols; 5-fold CV median log error ${radar.fit.cross_median_log_error} on ${radar.fit.cross_n}\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
